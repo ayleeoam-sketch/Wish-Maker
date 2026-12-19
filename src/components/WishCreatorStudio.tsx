@@ -1,0 +1,625 @@
+import { useState } from 'react';
+import {
+  Check,
+  Copy,
+  Eye,
+  Heart,
+  MessageCircle,
+  RotateCcw,
+  Send,
+  Trash2,
+} from 'lucide-react';
+import {
+  GREETING_OPTIONS,
+  MESSAGE_STARTERS,
+  OCCASION_OPTIONS,
+  ORNAMENT_OPTIONS,
+  WISH_THEMES,
+} from '../data/festivePresets';
+import {
+  ChristmasWish,
+  WishOccasion,
+  WishOrnamentId,
+  WishThemeId,
+} from '../types/wish';
+import {
+  buildShareUrl,
+  buildWhatsAppShareUrl,
+  createShortWish,
+  generateWishId,
+} from '../utils/wishStorage';
+import { ChristmasLights } from './ChristmasLights';
+import { ChristmasWishCard } from './ChristmasWishCard';
+import {
+  ChampagneToast,
+  FestiveOrnamentBadge,
+  SwayingStocking,
+  SwingingBells,
+} from './FestiveDecorations';
+
+interface WishCreatorStudioProps {
+  initialRecipient?: string;
+  savedWishes: ChristmasWish[];
+  onWishCreated: (wish: ChristmasWish, shareUrl: string) => void;
+  onPreviewSharedWish: (wish: ChristmasWish) => void;
+  onDeleteSavedWish: (id: string) => void;
+  onOccasionPreviewChange?: (occasion: WishOccasion) => void;
+}
+
+export function WishCreatorStudio({
+  initialRecipient = '',
+  savedWishes,
+  onWishCreated,
+  onPreviewSharedWish,
+  onDeleteSavedWish,
+  onOccasionPreviewChange,
+}: WishCreatorStudioProps) {
+  const [occasion, setOccasion] = useState<WishOccasion>('christmas-new-year');
+  const [recipientName, setRecipientName] = useState(initialRecipient);
+  const [senderName, setSenderName] = useState('');
+  const [greeting, setGreeting] = useState(GREETING_OPTIONS[2]);
+  const [message, setMessage] = useState(MESSAGE_STARTERS[2].text);
+  const [theme, setTheme] = useState<WishThemeId>('crimson-velvet');
+  const [ornament, setOrnament] = useState<WishOrnamentId>('tree');
+
+  const [errorMsg, setErrorMsg] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
+  const [generatedWish, setGeneratedWish] = useState<ChristmasWish | null>(null);
+  const [shareUrl, setShareUrl] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const liveDraftWish: ChristmasWish = {
+    id: generatedWish?.id ?? 'preview',
+    occasion,
+    recipientName,
+    senderName,
+    greeting,
+    message,
+    theme,
+    ornament,
+    createdAt: new Date().toISOString(),
+  };
+
+  const handleSelectOccasion = (nextOccasion: WishOccasion) => {
+    setOccasion(nextOccasion);
+    onOccasionPreviewChange?.(nextOccasion);
+    if (generatedWish) setGeneratedWish(null);
+
+    if (nextOccasion === 'new-year') {
+      setGreeting('Happy New Year 2027');
+      setTheme('new-year-fireworks');
+      setOrnament('fireworks');
+      setMessage(MESSAGE_STARTERS[1].text);
+    } else if (nextOccasion === 'christmas') {
+      setGreeting('Merry Christmas 2026');
+      setTheme('crimson-velvet');
+      setOrnament('tree');
+      setMessage(MESSAGE_STARTERS[0].text);
+    } else {
+      setGreeting('Merry Christmas & Happy New Year 2027');
+      setTheme('evergreen-gold');
+      setOrnament('star2027');
+      setMessage(MESSAGE_STARTERS[2].text);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isCreating) return;
+
+    const trimmedRecipient = recipientName.trim();
+    const trimmedSender = senderName.trim();
+    const trimmedMessage = message.trim();
+
+    if (!trimmedRecipient) {
+      setErrorMsg('Please enter the recipient’s name.');
+      return;
+    }
+    if (!trimmedSender) {
+      setErrorMsg('Please enter your name so they know who sent the wish.');
+      return;
+    }
+    if (trimmedMessage.length < 8) {
+      setErrorMsg(
+        'Please write a heartfelt wish message (at least 8 characters).'
+      );
+      return;
+    }
+
+    setErrorMsg('');
+    setIsCreating(true);
+
+    const draft: ChristmasWish = {
+      id: generateWishId(),
+      occasion,
+      recipientName: trimmedRecipient,
+      senderName: trimmedSender,
+      greeting: greeting.trim() || GREETING_OPTIONS[2],
+      message: trimmedMessage,
+      theme,
+      ornament,
+      createdAt: new Date().toISOString(),
+    };
+
+    const created = await createShortWish(draft);
+    const url = buildShareUrl(created);
+    setIsCreating(false);
+    setGeneratedWish(created);
+    setShareUrl(url);
+    setCopied(false);
+    onWishCreated(created, url);
+  };
+
+  const handleCopyLink = async (urlToCopy: string) => {
+    try {
+      await navigator.clipboard.writeText(urlToCopy);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2400);
+    } catch {
+      const input = document.createElement('input');
+      input.value = urlToCopy;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2400);
+    }
+  };
+
+  const handleReset = () => {
+    setGeneratedWish(null);
+    setShareUrl('');
+    setRecipientName('');
+    setErrorMsg('');
+    setCopied(false);
+  };
+
+  return (
+    <section
+      id="create-wish"
+      className="relative py-16 sm:py-24 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto"
+    >
+      {/* Decorative header ornaments */}
+      <div className="mb-10 text-center max-w-2xl mx-auto">
+        <div className="flex items-center justify-center gap-4 mb-2">
+          <SwayingStocking className="w-10 h-10" />
+          <SwingingBells className="w-16 h-12" />
+          <ChampagneToast className="w-10 h-10" />
+        </div>
+        <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#faf7f2] text-balance">
+          Craft Your Christmas &amp; New Year Wish
+        </h2>
+        <p className="mt-3 text-sm sm:text-base text-[#cbd5e1] leading-relaxed">
+          Choose Christmas 2026, Happy New Year 2027, or both—customize your
+          card design and share a gift-wrapped link on WhatsApp.
+        </p>
+      </div>
+
+      <div className="rounded-3xl border border-white/10 bg-[#0b192b]/90 shadow-[0_24px_70px_rgba(0,0,0,0.5)] overflow-hidden">
+        <ChristmasLights bulbCount={16} className="pt-1 pb-2 bg-[#07111d]/60" />
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 p-5 sm:p-8 lg:p-10 items-start">
+          {/* Left Column: Wish Composer Form */}
+          <form onSubmit={handleSubmit} className="lg:col-span-6 space-y-6">
+            {/* Occasion Selector */}
+            <div>
+              <span className="block text-sm font-medium text-[#f3e8d2] mb-2">
+                Celebration Occasion
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-2xl bg-[#07111d]/80 p-1.5 border border-white/10">
+                {OCCASION_OPTIONS.map((opt) => {
+                  const active = occasion === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectOccasion(opt.id)}
+                      className={`rounded-xl px-3 py-2.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-r from-[#b91c1c] to-[#991b1b] text-white shadow-sm'
+                          : 'text-[#cbd5e1] hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="recipient-name"
+                  className="block text-sm font-medium text-[#f3e8d2] mb-1.5"
+                >
+                  To (Recipient Name)
+                </label>
+                <input
+                  id="recipient-name"
+                  type="text"
+                  maxLength={60}
+                  value={recipientName}
+                  onChange={(e) => {
+                    setRecipientName(e.target.value);
+                    if (generatedWish) setGeneratedWish(null);
+                  }}
+                  placeholder="e.g. Sarah, Mom & Dad"
+                  className="w-full rounded-xl border border-white/15 bg-[#07111d]/80 px-4 py-3 text-sm text-[#faf7f2] placeholder:text-[#64748b] focus:border-[#f5c451] focus:outline-none focus:ring-2 focus:ring-[#f5c451]/30 transition-colors"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="sender-name"
+                  className="block text-sm font-medium text-[#f3e8d2] mb-1.5"
+                >
+                  From (Your Name)
+                </label>
+                <input
+                  id="sender-name"
+                  type="text"
+                  maxLength={60}
+                  value={senderName}
+                  onChange={(e) => {
+                    setSenderName(e.target.value);
+                    if (generatedWish) setGeneratedWish(null);
+                  }}
+                  placeholder="e.g. AY-LEE, Daniel"
+                  className="w-full rounded-xl border border-white/15 bg-[#07111d]/80 px-4 py-3 text-sm text-[#faf7f2] placeholder:text-[#64748b] focus:border-[#f5c451] focus:outline-none focus:ring-2 focus:ring-[#f5c451]/30 transition-colors"
+                />
+              </div>
+            </div>
+
+            {/* Greeting Headline */}
+            <div>
+              <label
+                htmlFor="greeting-select"
+                className="block text-sm font-medium text-[#f3e8d2] mb-1.5"
+              >
+                Festive Greeting Headline
+              </label>
+              <select
+                id="greeting-select"
+                value={greeting}
+                onChange={(e) => {
+                  setGreeting(e.target.value);
+                  if (generatedWish) setGeneratedWish(null);
+                }}
+                className="w-full rounded-xl border border-white/15 bg-[#07111d]/80 px-4 py-3 text-sm text-[#faf7f2] focus:border-[#f5c451] focus:outline-none focus:ring-2 focus:ring-[#f5c451]/30 transition-colors"
+              >
+                {GREETING_OPTIONS.map((option) => (
+                  <option key={option} value={option} className="bg-[#0b192b]">
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Heartfelt Message + Starter Templates */}
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label
+                  htmlFor="wish-message"
+                  className="text-sm font-medium text-[#f3e8d2]"
+                >
+                  Your Holiday &amp; New Year Message
+                </label>
+                <span className="text-xs text-[#94a3b8] tabular-nums">
+                  {message.length}/480
+                </span>
+              </div>
+              <textarea
+                id="wish-message"
+                rows={4}
+                maxLength={480}
+                value={message}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  if (generatedWish) setGeneratedWish(null);
+                }}
+                placeholder="Write a warm Christmas & New Year 2027 blessing..."
+                className="w-full rounded-xl border border-white/15 bg-[#07111d]/80 px-4 py-3 text-sm text-[#faf7f2] placeholder:text-[#64748b] focus:border-[#f5c451] focus:outline-none focus:ring-2 focus:ring-[#f5c451]/30 transition-colors resize-y"
+              />
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-[#94a3b8]">Message ideas:</span>
+                {MESSAGE_STARTERS.map((starter) => (
+                  <button
+                    key={starter.label}
+                    type="button"
+                    onClick={() => {
+                      setMessage(starter.text);
+                      if (generatedWish) setGeneratedWish(null);
+                    }}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-[#e2e8f0] hover:bg-[#f5c451]/15 hover:border-[#f5c451]/40 hover:text-[#fef3c7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {starter.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Card Theme Selector */}
+            <div id="themes">
+              <span className="block text-sm font-medium text-[#f3e8d2] mb-2">
+                Choose Card Design
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {WISH_THEMES.map((item) => {
+                  const active = theme === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setTheme(item.id);
+                        if (generatedWish) setGeneratedWish(null);
+                      }}
+                      className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all duration-200 cursor-pointer ${
+                        active
+                          ? 'border-[#f5c451] bg-[#f5c451]/12 shadow-[0_0_20px_rgba(245,196,81,0.14)]'
+                          : 'border-white/10 bg-[#07111d]/60 hover:border-white/25'
+                      }`}
+                    >
+                      <span className="flex -space-x-1 shrink-0" aria-hidden="true">
+                        {item.swatchColors.map((hex, i) => (
+                          <span
+                            key={i}
+                            className="h-5 w-5 rounded-full border border-white/25"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-[#faf7f2] truncate">
+                          {item.name}
+                        </span>
+                        <span className="block text-[11px] text-[#94a3b8] truncate">
+                          {item.subtitle}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Ornament Accent Selector */}
+            <div>
+              <span className="block text-sm font-medium text-[#f3e8d2] mb-2">
+                Card Ornament
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {ORNAMENT_OPTIONS.map((item) => {
+                  const active = ornament === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setOrnament(item.id);
+                        if (generatedWish) setGeneratedWish(null);
+                      }}
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'border-[#f5c451] bg-[#f5c451]/15 text-[#fef3c7]'
+                          : 'border-white/10 bg-[#07111d]/60 text-[#cbd5e1] hover:border-white/25'
+                      }`}
+                    >
+                      <FestiveOrnamentBadge
+                        ornament={item.id}
+                        className="w-5 h-5"
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {errorMsg && (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-400/35 bg-red-950/60 px-4 py-2.5 text-sm text-red-200"
+              >
+                {errorMsg}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={isCreating}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#b91c1c] to-[#991b1b] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(185,28,28,0.45)] hover:from-[#dc2626] hover:to-[#b91c1c] disabled:opacity-65 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5c451] transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>
+                  {isCreating
+                    ? 'Creating Short Link...'
+                    : 'Generate Shareable Wish Link'}
+                </span>
+              </button>
+
+              {generatedWish && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3.5 text-sm font-medium text-[#e2e8f0] hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>New Wish</span>
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Right Column: Live Preview & Share Success Panel */}
+          <div className="lg:col-span-6 space-y-6">
+            <ChristmasWishCard wish={liveDraftWish} isPreview={!generatedWish} />
+
+            {generatedWish && shareUrl && (
+              <div className="animate-fade-up rounded-2xl border border-[#f5c451]/40 bg-[#0e2d22]/85 p-5 sm:p-6 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#f5c451]">
+                      Wish Ready to Share
+                      {generatedWish.shortId && (
+                        <span className="ml-2 text-[#fde68a]">
+                          · /{generatedWish.shortId}
+                        </span>
+                      )}
+                    </p>
+                    <h3 className="mt-1 font-display text-xl font-semibold text-white">
+                      Your wish for {generatedWish.recipientName} is sealed!
+                    </h3>
+                  </div>
+                  <Heart className="w-5 h-5 text-[#f5c451] shrink-0 mt-1" />
+                </div>
+
+                {/* Shareable URL display */}
+                <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#07111d]/80 p-2 pl-3">
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    aria-label="Unique shareable holiday wish link"
+                    className="w-full bg-transparent text-xs text-[#cbd5e1] focus:outline-none truncate"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopyLink(shareUrl)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f5c451] px-3.5 py-2 text-xs font-semibold text-[#1f1612] hover:bg-[#fde047] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Action buttons */}
+                <div className="flex flex-wrap gap-3">
+                  <a
+                    href={buildWhatsAppShareUrl(generatedWish, shareUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex flex-1 min-w-[170px] items-center justify-center gap-2 rounded-xl bg-[#16a34a] px-4 py-3 text-sm font-semibold text-white hover:bg-[#15803d] transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Share on WhatsApp</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => onPreviewSharedWish(generatedWish)}
+                    className="inline-flex flex-1 min-w-[170px] items-center justify-center gap-2 rounded-xl border border-[#f5c451]/45 bg-[#f5c451]/12 px-4 py-3 text-sm font-semibold text-[#fef3c7] hover:bg-[#f5c451]/20 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>Preview Gift Reveal</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Locally Saved Wishes History */}
+      {savedWishes.length > 0 && (
+        <div className="mt-12">
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <h3 className="font-display text-xl sm:text-2xl font-semibold text-[#faf7f2]">
+              Your Recently Created Wishes
+            </h3>
+            <span className="text-xs text-[#94a3b8] tabular-nums">
+              {savedWishes.length} saved on this device
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {savedWishes.map((item) => {
+              const itemUrl = buildShareUrl(item);
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-2xl border border-white/10 bg-[#0b192b]/80 p-4 flex flex-col justify-between gap-4 hover:border-[#f5c451]/35 transition-colors"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-[#faf7f2] truncate">
+                        For {item.recipientName}
+                      </p>
+                      <FestiveOrnamentBadge
+                        ornament={item.ornament}
+                        className="w-6 h-6 shrink-0"
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-[#94a3b8]">
+                      From {item.senderName}
+                      {item.shortId && (
+                        <span className="ml-2 text-[#f5c451]">/{item.shortId}</span>
+                      )}
+                    </p>
+                    <p className="mt-2.5 text-xs text-[#cbd5e1] line-clamp-2 leading-relaxed">
+                      {item.message}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => onPreviewSharedWish(item)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white/8 px-2.5 py-1.5 text-xs font-medium text-[#faf7f2] hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Open</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ready = item.shortId
+                          ? item
+                          : await createShortWish(item);
+                        await handleCopyLink(buildShareUrl(ready));
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white/8 px-2.5 py-1.5 text-xs font-medium text-[#faf7f2] hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy</span>
+                    </button>
+                    <a
+                      href={buildWhatsAppShareUrl(item, itemUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#16a34a]/25 px-2.5 py-1.5 text-xs font-medium text-[#86efac] hover:bg-[#16a34a]/40 transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSavedWish(item.id)}
+                      aria-label={`Delete wish for ${item.recipientName}`}
+                      className="ml-auto rounded-lg p-1.5 text-[#94a3b8] hover:text-red-300 hover:bg-red-950/50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

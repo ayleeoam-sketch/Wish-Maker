@@ -1,0 +1,249 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Custom GPU-composited Christmas animations */
+@keyframes ken-burns-slow {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-0.8%, -0.5%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes bell-swing {
+  0%, 100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes santa-wave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(14deg);
+  }
+  50% {
+    transform: rotate(-6deg);
+  }
+  75% {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes twinkle-bulb {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes star-pulse {
+  0%, 100% {
+    opacity: 0.82;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14) rotate(8deg);
+  }
+}
+
+@keyframes sparkle-float {
+  0%, 100% {
+    opacity: 0.15;
+    transform: translate3d(0, 4px, 0) scale(0.75);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(0, -6px, 0) scale(1.1);
+  }
+}
+
+@keyframes gift-lid-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  30% {
+    transform: translate3d(0, -4px, 0) rotate(-1.5deg);
+  }
+  60% {
+    transform: translate3d(0, -2px, 0) rotate(1.5deg);
+  }
+}
+
+@keyframes fade-up-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sleigh-glide {
+  0% {
+    transform: translate3d(-22%, 6px, 0) rotate(-1.5deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate3d(42%, -8px, 0) rotate(1deg);
+    opacity: 0.95;
+  }
+  90% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(112%, 4px, 0) rotate(-1deg);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-18deg);
+  }
+}
+
+@keyframes stocking-sway {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes bubble-rise {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.7);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(0, -18px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.animate-ken-burns {
+  animation: ken-burns-slow 24s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: float-gentle 4.5s ease-in-out infinite;
+}
+
+.animate-bell-swing {
+  transform-origin: top center;
+  animation: bell-swing 3.6s ease-in-out infinite;
+}
+
+.animate-santa-wave {
+  transform-origin: 72% 65%;
+  animation: santa-wave 2.8s ease-in-out infinite;
+}
+
+.animate-twinkle {
+  animation: twinkle-bulb var(--twinkle-duration, 2.2s) ease-in-out infinite;
+  animation-delay: var(--twinkle-delay, 0s);
+}
+
+.animate-star-pulse {
+  transform-origin: center;
+  animation: star-pulse 3.2s ease-in-out infinite;
+}
+
+.animate-sparkle {
+  animation: sparkle-float var(--sparkle-duration, 3.4s) ease-in-out infinite;
+  animation-delay: var(--sparkle-delay, 0s);
+}
+
+.animate-gift-bounce {
+  animation: gift-lid-bounce 2.6s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: fade-up-enter 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-sleigh-glide {
+  animation: sleigh-glide 24s linear infinite;
+}
+
+.animate-shimmer-sweep {
+  animation: shimmer-sweep 5.5s ease-in-out infinite;
+}
+
+.animate-stocking-sway {
+  transform-origin: top center;
+  animation: stocking-sway 3.2s ease-in-out infinite;
+}
+
+.animate-bubble-rise {
+  animation: bubble-rise 2.4s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ken-burns,
+  .animate-float-gentle,
+  .animate-bell-swing,
+  .animate-santa-wave,
+  .animate-twinkle,
+  .animate-star-pulse,
+  .animate-sparkle,
+  .animate-gift-bounce,
+  .animate-fade-up,
+  .animate-sleigh-glide,
+  .animate-shimmer-sweep,
+  .animate-stocking-sway,
+  .animate-bubble-rise {
+    animation: none !important;
+    transition: none !important;
+  }
+}

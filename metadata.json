@@ -1,0 +1,8 @@
+{
+  "name": "Christmas Wish Maker 2026",
+  "description": "Create and share magical personalized Christmas wishes for 2026 with animated snowfall, glowing lights, festive card themes, and instant WhatsApp sharing. Built by AY-LEE.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
