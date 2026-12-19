@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { getOccasionLabel } from '../data/festivePresets';
 import { ChristmasWish } from '../types/wish';
-import { buildShareUrl, buildWhatsAppShareUrl } from '../utils/wishStorage';
+import {
+  buildShareUrl,
+  buildWhatsAppShareUrl,
+  createShortWish,
+} from '../utils/wishStorage';
 import { ChristmasLights } from './ChristmasLights';
 import { ChristmasWishCard } from './ChristmasWishCard';
 import { AnimatedGiftBox, SparkleField } from './FestiveDecorations';
@@ -20,26 +24,51 @@ interface SharedWishViewProps {
   wish: ChristmasWish;
   onCelebrate: () => void;
   onCreateNewWish: (replyToName?: string) => void;
+  onShortLinkCreated?: (wish: ChristmasWish) => void;
 }
 
 export function SharedWishView({
   wish,
   onCelebrate,
   onCreateNewWish,
+  onShortLinkCreated,
 }: SharedWishViewProps) {
   const [isOpening, setIsOpening] = useState(false);
   const [isUnwrapped, setIsUnwrapped] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [shareError, setShareError] = useState('');
+  const [resolvedWish, setResolvedWish] = useState<ChristmasWish>(wish);
 
-  const shareUrl = buildShareUrl(wish);
-  const occasionLabel = getOccasionLabel(wish.occasion);
+  const shareUrl = resolvedWish.shortId ? buildShareUrl(resolvedWish) : '';
+  const occasionLabel = getOccasionLabel(resolvedWish.occasion);
 
   const deliveryHeading =
-    wish.occasion === 'new-year'
-      ? `A New Year 2027 Wish for ${wish.recipientName}`
-      : wish.occasion === 'christmas-new-year'
-      ? `A Christmas & New Year Wish for ${wish.recipientName}`
-      : `A Christmas Wish for ${wish.recipientName}`;
+    resolvedWish.occasion === 'new-year'
+      ? `A New Year 2027 Wish for ${resolvedWish.recipientName}`
+      : resolvedWish.occasion === 'christmas-new-year'
+      ? `A Christmas & New Year Wish for ${resolvedWish.recipientName}`
+      : `A Christmas Wish for ${resolvedWish.recipientName}`;
+
+  const ensureShortUrl = async (): Promise<{ wish: ChristmasWish; url: string } | null> => {
+    try {
+      setShareError('');
+      const ready = resolvedWish.shortId
+        ? resolvedWish
+        : await createShortWish(resolvedWish);
+      if (!resolvedWish.shortId) {
+        setResolvedWish(ready);
+        onShortLinkCreated?.(ready);
+      }
+      return { wish: ready, url: buildShareUrl(ready) };
+    } catch (err) {
+      setShareError(
+        err instanceof Error
+          ? err.message
+          : 'Could not generate a short shareable link.'
+      );
+      return null;
+    }
+  };
 
   const handleOpenGift = () => {
     if (isOpening || isUnwrapped) return;
@@ -51,13 +80,29 @@ export function SharedWishView({
   };
 
   const handleCopy = async () => {
+    const ready = await ensureShortUrl();
+    if (!ready) return;
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(ready.url);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
-      setCopied(false);
+      const input = document.createElement('input');
+      input.value = ready.url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2400);
     }
+  };
+
+  const handleWhatsAppShare = async () => {
+    const ready = await ensureShortUrl();
+    if (!ready) return;
+    const waUrl = buildWhatsAppShareUrl(ready.wish, ready.url);
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -96,7 +141,7 @@ export function SharedWishView({
             <p className="mt-2 text-sm sm:text-base text-[#cbd5e1]">
               Thoughtfully sent by{' '}
               <span className="font-semibold text-[#fef3c7]">
-                {wish.senderName}
+                {resolvedWish.senderName}
               </span>
             </p>
 
@@ -104,7 +149,7 @@ export function SharedWishView({
               <AnimatedGiftBox
                 isOpened={isOpening}
                 onOpen={handleOpenGift}
-                recipientName={wish.recipientName}
+                recipientName={resolvedWish.recipientName}
               />
             </div>
 
@@ -121,8 +166,17 @@ export function SharedWishView({
           <div className="animate-fade-up space-y-6">
             <div className="rounded-3xl border border-white/10 bg-[#0b192b]/75 p-3 sm:p-5 shadow-2xl">
               <ChristmasLights bulbCount={14} className="mb-3" />
-              <ChristmasWishCard wish={wish} />
+              <ChristmasWishCard wish={resolvedWish} />
             </div>
+
+            {shareError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-400/35 bg-red-950/60 px-4 py-2.5 text-sm text-red-200 text-center"
+              >
+                {shareError}
+              </p>
+            )}
 
             {/* Action Bar */}
             <div className="rounded-2xl border border-white/10 bg-[#0b192b]/90 p-5 sm:p-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
@@ -138,11 +192,11 @@ export function SharedWishView({
 
                 <button
                   type="button"
-                  onClick={() => onCreateNewWish(wish.senderName)}
+                  onClick={() => onCreateNewWish(resolvedWish.senderName)}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#f5c451]/40 bg-[#f5c451]/12 px-5 py-3 text-sm font-semibold text-[#fef3c7] hover:bg-[#f5c451]/20 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Reply className="w-4 h-4" />
-                  <span>Reply to {wish.senderName}</span>
+                  <span>Reply to {resolvedWish.senderName}</span>
                 </button>
               </div>
 
@@ -156,15 +210,26 @@ export function SharedWishView({
                   <span>Fireworks</span>
                 </button>
 
-                <a
-                  href={buildWhatsAppShareUrl(wish, shareUrl)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16a34a] px-4 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#15803d] transition-colors whitespace-nowrap"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>WhatsApp</span>
-                </a>
+                {shareUrl ? (
+                  <a
+                    href={buildWhatsAppShareUrl(resolvedWish, shareUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16a34a] px-4 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#15803d] transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>WhatsApp</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleWhatsAppShare}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16a34a] px-4 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#15803d] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>WhatsApp</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

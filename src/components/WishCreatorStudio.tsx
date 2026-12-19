@@ -41,6 +41,7 @@ interface WishCreatorStudioProps {
   initialRecipient?: string;
   savedWishes: ChristmasWish[];
   onWishCreated: (wish: ChristmasWish, shareUrl: string) => void;
+  onWishSaved: (wish: ChristmasWish, replaceId?: string) => void;
   onPreviewSharedWish: (wish: ChristmasWish) => void;
   onDeleteSavedWish: (id: string) => void;
   onOccasionPreviewChange?: (occasion: WishOccasion) => void;
@@ -50,6 +51,7 @@ export function WishCreatorStudio({
   initialRecipient = '',
   savedWishes,
   onWishCreated,
+  onWishSaved,
   onPreviewSharedWish,
   onDeleteSavedWish,
   onOccasionPreviewChange,
@@ -67,6 +69,8 @@ export function WishCreatorStudio({
   const [generatedWish, setGeneratedWish] = useState<ChristmasWish | null>(null);
   const [shareUrl, setShareUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
+  const [historyActionError, setHistoryActionError] = useState('');
 
   const liveDraftWish: ChristmasWish = {
     id: generatedWish?.id ?? 'preview',
@@ -141,20 +145,27 @@ export function WishCreatorStudio({
       createdAt: new Date().toISOString(),
     };
 
-    const created = await createShortWish(draft);
-    const url = buildShareUrl(created);
-    setIsCreating(false);
-    setGeneratedWish(created);
-    setShareUrl(url);
-    setCopied(false);
-    onWishCreated(created, url);
+    try {
+      const created = await createShortWish(draft);
+      const url = buildShareUrl(created);
+      setGeneratedWish(created);
+      setShareUrl(url);
+      setCopied(false);
+      onWishCreated(created, url);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not generate a short shareable link. Please try again.'
+      );
+    } finally {
+      setIsCreating(false);
+    }
   };
 
-  const handleCopyLink = async (urlToCopy: string) => {
+  const copyTextToClipboard = async (urlToCopy: string) => {
     try {
       await navigator.clipboard.writeText(urlToCopy);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2400);
     } catch {
       const input = document.createElement('input');
       input.value = urlToCopy;
@@ -162,9 +173,22 @@ export function WishCreatorStudio({
       input.select();
       document.execCommand('copy');
       document.body.removeChild(input);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2400);
     }
+  };
+
+  const handleCopyLink = async (urlToCopy: string) => {
+    await copyTextToClipboard(urlToCopy);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2400);
+  };
+
+  const ensureShortWish = async (item: ChristmasWish): Promise<ChristmasWish> => {
+    if (item.shortId) {
+      return item;
+    }
+    const upgraded = await createShortWish(item);
+    onWishSaved(upgraded, item.id);
+    return upgraded;
   };
 
   const handleReset = () => {
@@ -467,7 +491,7 @@ export function WishCreatorStudio({
                       Wish Ready to Share
                       {generatedWish.shortId && (
                         <span className="ml-2 text-[#fde68a]">
-                          · /{generatedWish.shortId}
+                          · /wish/{generatedWish.shortId}
                         </span>
                       )}
                     </p>
@@ -545,9 +569,18 @@ export function WishCreatorStudio({
             </span>
           </div>
 
+          {historyActionError && (
+            <p
+              role="alert"
+              className="mb-4 rounded-xl border border-red-400/35 bg-red-950/60 px-4 py-2.5 text-sm text-red-200"
+            >
+              {historyActionError}
+            </p>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {savedWishes.map((item) => {
-              const itemUrl = buildShareUrl(item);
+              const itemUrl = item.shortId ? buildShareUrl(item) : '';
               return (
                 <div
                   key={item.id}
@@ -566,7 +599,9 @@ export function WishCreatorStudio({
                     <p className="mt-1 text-xs text-[#94a3b8]">
                       From {item.senderName}
                       {item.shortId && (
-                        <span className="ml-2 text-[#f5c451]">/{item.shortId}</span>
+                        <span className="ml-2 text-[#f5c451]">
+                          /wish/{item.shortId}
+                        </span>
                       )}
                     </p>
                     <p className="mt-2.5 text-xs text-[#cbd5e1] line-clamp-2 leading-relaxed">
@@ -586,25 +621,71 @@ export function WishCreatorStudio({
                     <button
                       type="button"
                       onClick={async () => {
-                        const ready = item.shortId
-                          ? item
-                          : await createShortWish(item);
-                        await handleCopyLink(buildShareUrl(ready));
+                        try {
+                          setHistoryActionError('');
+                          const ready = await ensureShortWish(item);
+                          await copyTextToClipboard(buildShareUrl(ready));
+                          setCopiedHistoryId(ready.id);
+                          window.setTimeout(() => setCopiedHistoryId(null), 2000);
+                        } catch (err) {
+                          setHistoryActionError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Could not generate a short shareable link.'
+                          );
+                        }
                       }}
                       className="inline-flex items-center gap-1 rounded-lg bg-white/8 px-2.5 py-1.5 text-xs font-medium text-[#faf7f2] hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
+                      {copiedHistoryId === item.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#86efac]" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
                     </button>
-                    <a
-                      href={buildWhatsAppShareUrl(item, itemUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#16a34a]/25 px-2.5 py-1.5 text-xs font-medium text-[#86efac] hover:bg-[#16a34a]/40 transition-colors whitespace-nowrap"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>WhatsApp</span>
-                    </a>
+                    {itemUrl ? (
+                      <a
+                        href={buildWhatsAppShareUrl(item, itemUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#16a34a]/25 px-2.5 py-1.5 text-xs font-medium text-[#86efac] hover:bg-[#16a34a]/40 transition-colors whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            setHistoryActionError('');
+                            const ready = await ensureShortWish(item);
+                            const shortUrl = buildShareUrl(ready);
+                            window.open(
+                              buildWhatsAppShareUrl(ready, shortUrl),
+                              '_blank',
+                              'noopener,noreferrer'
+                            );
+                          } catch (err) {
+                            setHistoryActionError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Could not generate a short shareable link.'
+                            );
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#16a34a]/25 px-2.5 py-1.5 text-xs font-medium text-[#86efac] hover:bg-[#16a34a]/40 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onDeleteSavedWish(item.id)}

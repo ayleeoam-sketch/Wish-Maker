@@ -116,6 +116,11 @@ export default function App() {
     triggerCelebration();
   };
 
+  const handleWishSaved = (wish: ChristmasWish, replaceId?: string) => {
+    const updated = saveWishLocally(wish, replaceId);
+    setSavedWishes(updated);
+  };
+
   const handleOccasionPreviewChange = (nextOccasion: WishOccasion) => {
     if (nextOccasion === 'new-year' || nextOccasion === 'christmas-new-year') {
       setAmbientFireworks(true);
@@ -124,12 +129,24 @@ export default function App() {
   };
 
   const handlePreviewSharedWish = (wish: ChristmasWish) => {
-    const url = new URL(buildShareUrl(wish));
-    window.history.pushState({}, '', `${url.pathname}${url.search}`);
+    if (wish.shortId) {
+      const url = new URL(buildShareUrl(wish));
+      window.history.pushState({}, '', `${url.pathname}${url.search}`);
+    }
     setSharedWishNotFound(false);
     setLoadingSharedWish(false);
     setSharedWish(wish);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSharedShortLinkCreated = (updatedWish: ChristmasWish) => {
+    if (updatedWish.shortId) {
+      const url = new URL(buildShareUrl(updatedWish));
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    }
+    setSharedWish((prev) =>
+      prev ? { ...updatedWish, id: prev.id } : updatedWish
+    );
   };
 
   const handleCreateNewFromShared = (replyToName?: string) => {
@@ -289,6 +306,7 @@ export default function App() {
             wish={sharedWish}
             onCelebrate={triggerCelebration}
             onCreateNewWish={handleCreateNewFromShared}
+            onShortLinkCreated={handleSharedShortLinkCreated}
           />
         ) : (
           <>
@@ -404,6 +422,7 @@ export default function App() {
               initialRecipient={replyRecipient}
               savedWishes={savedWishes}
               onWishCreated={handleWishCreated}
+              onWishSaved={handleWishSaved}
               onPreviewSharedWish={handlePreviewSharedWish}
               onDeleteSavedWish={handleDeleteSavedWish}
               onOccasionPreviewChange={handleOccasionPreviewChange}

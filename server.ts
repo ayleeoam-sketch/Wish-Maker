@@ -91,11 +91,14 @@ const RESERVED_IDS = new Set([
   'true',
   'edit',
   'help',
+  'wish',
+  'assets',
+  'api',
 ]);
 
 function generateShortId(): string {
-  const alphabet = '23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
-  const length = wishStore.size > 500000 ? 5 : 4;
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const length = 6;
   let id = '';
   const bytes = crypto.randomBytes(length);
   for (let i = 0; i < length; i += 1) {
@@ -173,7 +176,7 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const record = wishStore.get(id);
+    const record = wishStore.get(id) ?? wishStore.get(id.toUpperCase());
     if (!record) {
       res.status(404).json({ error: 'Wish not found.' });
       return;
