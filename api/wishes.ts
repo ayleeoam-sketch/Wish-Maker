@@ -10,6 +10,7 @@ import {
   get,
   put,
 } from '@vercel/blob';
+import crypto from 'node:crypto';
 
 interface StoredWish {
   id: string;
@@ -25,6 +26,21 @@ interface StoredWish {
 }
 
 type BlobAccessMode = 'private' | 'public';
+
+interface ApiRequest {
+  method?: string;
+  url?: string;
+  headers?: Record<string, string | string[] | undefined>;
+  query?: Record<string, string | string[] | undefined>;
+  body?: unknown;
+  [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array | string>;
+}
+
+interface ApiResponse {
+  statusCode: number;
+  setHeader: (name: string, value: string) => void;
+  end: (chunk?: string) => void;
+}
 
 const VALID_OCCASIONS = new Set(['christmas', 'new-year', 'christmas-new-year']);
 const VALID_THEMES = new Set([
@@ -82,8 +98,7 @@ function getBlobAccess(): BlobAccessMode {
 }
 
 function generateShortId(): string {
-  const bytes = new Uint8Array(SHORT_ID_LENGTH);
-  crypto.getRandomValues(bytes);
+  const bytes = crypto.randomBytes(SHORT_ID_LENGTH);
   let id = '';
   for (let i = 0; i < SHORT_ID_LENGTH; i += 1) {
     id += SHORT_ID_ALPHABET[bytes[i] % SHORT_ID_ALPHABET.length];
@@ -98,15 +113,97 @@ function getBlobPathname(id: string): string {
   return `wishes/${id}.json`;
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
+function sendJson(res: ApiResponse, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(JSON.stringify(body));
+}
+
+function getHeaderValue(req: ApiRequest, name: string): string {
+  const headers = req.headers;
+  if (!headers) return '';
+  const direct = headers[name] ?? headers[name.toLowerCase()];
+  if (Array.isArray(direct)) return direct[0] ?? '';
+  return typeof direct === 'string' ? direct : '';
+}
+
+async function readRequestBody(
+  req: ApiRequest
+): Promise<
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; status: number; error: string }
+> {
+  const declaredLength = Number(getHeaderValue(req, 'content-length') || '0');
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_PAYLOAD_BYTES) {
+    return { ok: false, status: 413, error: 'Payload too large.' };
+  }
+
+  let raw: unknown = req.body;
+
+  if (raw !== undefined && raw !== null) {
+    if (typeof raw === 'object' && !(raw instanceof Uint8Array)) {
+      if (Array.isArray(raw)) {
+        return { ok: false, status: 400, error: 'Invalid request payload.' };
+      }
+      return { ok: true, data: raw as Record<string, unknown> };
+    }
+
+    let text = '';
+    if (typeof raw === 'string') {
+      text = raw;
+    } else if (raw instanceof Uint8Array) {
+      text = new TextDecoder().decode(raw);
+    }
+
+    if (new TextEncoder().encode(text).length > MAX_PAYLOAD_BYTES) {
+      return { ok: false, status: 413, error: 'Payload too large.' };
+    }
+
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, status: 400, error: 'Invalid request payload.' };
+      }
+      return { ok: true, data: parsed as Record<string, unknown> };
+    } catch {
+      return { ok: false, status: 400, error: 'Invalid JSON payload.' };
+    }
+  }
+
+  if (typeof req[Symbol.asyncIterator] !== 'function') {
+    return { ok: false, status: 400, error: 'Invalid request payload.' };
+  }
+
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+
+  try {
+    for await (const chunk of req as AsyncIterable<Uint8Array | string>) {
+      const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
+      totalBytes += bytes.byteLength;
+      if (totalBytes > MAX_PAYLOAD_BYTES) {
+        return { ok: false, status: 413, error: 'Payload too large.' };
+      }
+      text += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+    }
+    text += decoder.decode();
+  } catch {
+    return { ok: false, status: 400, error: 'Could not read request payload.' };
+  }
+
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, status: 400, error: 'Invalid request payload.' };
+    }
+    return { ok: true, data: parsed as Record<string, unknown> };
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON payload.' };
+  }
 }
 
 function isAlreadyExistsError(err: unknown): boolean {
@@ -145,7 +242,8 @@ function classifyStorageError(err: unknown): {
   if (err instanceof BlobServiceRateLimited) {
     return {
       status: 429,
-      message: 'Too many wishes are being created right now. Please try again in a moment.',
+      message:
+        'Too many wishes are being created right now. Please try again in a moment.',
       category: err.name,
     };
   }
@@ -153,7 +251,8 @@ function classifyStorageError(err: unknown): {
   if (err instanceof BlobServiceNotAvailable) {
     return {
       status: 503,
-      message: 'Wish storage is temporarily unavailable. Please try again shortly.',
+      message:
+        'Wish storage is temporarily unavailable. Please try again shortly.',
       category: err.name,
     };
   }
@@ -200,10 +299,10 @@ function classifyStorageError(err: unknown): {
   };
 }
 
-function logStorageError(action: 'create' | 'read', err: unknown): {
-  status: number;
-  message: string;
-} {
+function logStorageError(
+  action: 'create' | 'read',
+  err: unknown
+): { status: number; message: string } {
   const classified = classifyStorageError(err);
   const errorName = err instanceof Error ? err.name : 'UnknownError';
   // Log diagnostic category only — never log tokens, request bodies, or user message data.
@@ -215,13 +314,29 @@ function logStorageError(action: 'create' | 'read', err: unknown): {
   return { status: classified.status, message: classified.message };
 }
 
-function extractRequestedId(request: Request): string {
-  const url = new URL(request.url);
-  const queryId = url.searchParams.get('id');
-  if (queryId) {
+function extractRequestedId(req: ApiRequest): string {
+  const queryId = req.query?.id;
+  if (typeof queryId === 'string' && queryId.trim()) {
     return queryId.trim();
   }
-  const match = url.pathname.match(/\/api\/wishes\/([^/]+)\/?$/);
+  if (Array.isArray(queryId) && typeof queryId[0] === 'string' && queryId[0].trim()) {
+    return queryId[0].trim();
+  }
+
+  const rawUrl = req.url || '/';
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl, 'http://localhost');
+  } catch {
+    return '';
+  }
+
+  const searchId = parsedUrl.searchParams.get('id');
+  if (searchId && searchId.trim()) {
+    return searchId.trim();
+  }
+
+  const match = parsedUrl.pathname.match(/\/api\/wishes\/([^/]+)\/?$/);
   if (match) {
     try {
       return decodeURIComponent(match[1]).trim();
@@ -229,6 +344,7 @@ function extractRequestedId(request: Request): string {
       return '';
     }
   }
+
   return '';
 }
 
@@ -258,124 +374,129 @@ async function readWishFromBlob(
   return isValidStoredWish(parsed) ? parsed : null;
 }
 
-export async function OPTIONS(): Promise<Response> {
-  return new Response(null, { status: 204 });
-}
+export default async function handler(
+  req: ApiRequest,
+  res: ApiResponse
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
 
-export async function POST(request: Request): Promise<Response> {
-  const declaredLength = Number(request.headers.get('content-length') || '0');
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_PAYLOAD_BYTES) {
-    return jsonResponse({ error: 'Payload too large.' }, 413);
+  if (method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
   }
 
-  let body: Record<string, unknown>;
-  try {
-    const text = await request.text();
-    if (text.length > MAX_PAYLOAD_BYTES) {
-      return jsonResponse({ error: 'Payload too large.' }, 413);
+  if (method === 'POST') {
+    const parsedBody = await readRequestBody(req);
+    if (!parsedBody.ok) {
+      sendJson(res, parsedBody.status, { error: parsedBody.error });
+      return;
     }
-    const parsed = JSON.parse(text) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return jsonResponse({ error: 'Invalid request payload.' }, 400);
+
+    const body = parsedBody.data;
+    const recipientName =
+      typeof body.recipientName === 'string'
+        ? body.recipientName.trim().slice(0, 60)
+        : '';
+    const senderName =
+      typeof body.senderName === 'string'
+        ? body.senderName.trim().slice(0, 60)
+        : '';
+    const greeting =
+      typeof body.greeting === 'string'
+        ? body.greeting.trim().slice(0, 120)
+        : 'Merry Christmas & Happy New Year 2027';
+    const message =
+      typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
+    const occasionRaw =
+      typeof body.occasion === 'string' ? body.occasion : 'christmas-new-year';
+    const themeRaw =
+      typeof body.theme === 'string' ? body.theme : 'crimson-velvet';
+    const ornamentRaw =
+      typeof body.ornament === 'string' ? body.ornament : 'tree';
+
+    if (!recipientName || !senderName || message.length < 4) {
+      sendJson(res, 400, {
+        error: 'Recipient, sender, and message are required.',
+      });
+      return;
     }
-    body = parsed as Record<string, unknown>;
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+
+    const access = getBlobAccess();
+    const createdAt = new Date().toISOString();
+
+    for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
+      const shortId = generateShortId();
+      const record: StoredWish = {
+        id: shortId,
+        shortId,
+        occasion: (VALID_OCCASIONS.has(occasionRaw)
+          ? occasionRaw
+          : 'christmas-new-year') as StoredWish['occasion'],
+        recipientName,
+        senderName,
+        greeting: greeting || 'Merry Christmas & Happy New Year 2027',
+        message,
+        theme: VALID_THEMES.has(themeRaw) ? themeRaw : 'crimson-velvet',
+        ornament: VALID_ORNAMENTS.has(ornamentRaw) ? ornamentRaw : 'tree',
+        createdAt,
+      };
+
+      try {
+        await put(getBlobPathname(shortId), JSON.stringify(record), {
+          access,
+          addRandomSuffix: false,
+          allowOverwrite: false,
+          contentType: 'application/json; charset=utf-8',
+        });
+        sendJson(res, 201, record);
+        return;
+      } catch (err) {
+        if (isAlreadyExistsError(err)) {
+          continue;
+        }
+        const mapped = logStorageError('create', err);
+        sendJson(res, mapped.status, { error: mapped.message });
+        return;
+      }
+    }
+
+    console.error('[api/wishes] create failed: exhausted unique ID attempts');
+    sendJson(res, 503, {
+      error: 'Could not generate a unique wish code. Please try again.',
+    });
+    return;
   }
 
-  const recipientName =
-    typeof body.recipientName === 'string'
-      ? body.recipientName.trim().slice(0, 60)
-      : '';
-  const senderName =
-    typeof body.senderName === 'string'
-      ? body.senderName.trim().slice(0, 60)
-      : '';
-  const greeting =
-    typeof body.greeting === 'string'
-      ? body.greeting.trim().slice(0, 120)
-      : 'Merry Christmas & Happy New Year 2027';
-  const message =
-    typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
-  const occasionRaw =
-    typeof body.occasion === 'string' ? body.occasion : 'christmas-new-year';
-  const themeRaw =
-    typeof body.theme === 'string' ? body.theme : 'crimson-velvet';
-  const ornamentRaw =
-    typeof body.ornament === 'string' ? body.ornament : 'tree';
+  if (method === 'GET') {
+    const id = extractRequestedId(req);
+    if (!id || !ID_PATTERN.test(id)) {
+      sendJson(res, 400, { error: 'Invalid wish ID.' });
+      return;
+    }
 
-  if (!recipientName || !senderName || message.length < 4) {
-    return jsonResponse(
-      { error: 'Recipient, sender, and message are required.' },
-      400
-    );
-  }
-
-  const access = getBlobAccess();
-  const createdAt = new Date().toISOString();
-
-  for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
-    const shortId = generateShortId();
-    const record: StoredWish = {
-      id: shortId,
-      shortId,
-      occasion: (VALID_OCCASIONS.has(occasionRaw)
-        ? occasionRaw
-        : 'christmas-new-year') as StoredWish['occasion'],
-      recipientName,
-      senderName,
-      greeting: greeting || 'Merry Christmas & Happy New Year 2027',
-      message,
-      theme: VALID_THEMES.has(themeRaw) ? themeRaw : 'crimson-velvet',
-      ornament: VALID_ORNAMENTS.has(ornamentRaw) ? ornamentRaw : 'tree',
-      createdAt,
-    };
+    const access = getBlobAccess();
 
     try {
-      await put(getBlobPathname(shortId), JSON.stringify(record), {
-        access,
-        addRandomSuffix: false,
-        allowOverwrite: false,
-        contentType: 'application/json; charset=utf-8',
-      });
-      return jsonResponse(record, 201);
-    } catch (err) {
-      if (isAlreadyExistsError(err)) {
-        continue;
+      let record = await readWishFromBlob(id, access);
+      if (!record && id !== id.toUpperCase()) {
+        record = await readWishFromBlob(id.toUpperCase(), access);
       }
-      const mapped = logStorageError('create', err);
-      return jsonResponse({ error: mapped.message }, mapped.status);
+
+      if (!record) {
+        sendJson(res, 404, { error: 'Wish not found.' });
+        return;
+      }
+
+      sendJson(res, 200, record);
+      return;
+    } catch (err) {
+      const mapped = logStorageError('read', err);
+      sendJson(res, mapped.status, { error: mapped.message });
+      return;
     }
   }
 
-  console.error('[api/wishes] create failed: exhausted unique ID attempts');
-  return jsonResponse(
-    { error: 'Could not generate a unique wish code. Please try again.' },
-    503
-  );
-}
-
-export async function GET(request: Request): Promise<Response> {
-  const id = extractRequestedId(request);
-  if (!id || !ID_PATTERN.test(id)) {
-    return jsonResponse({ error: 'Invalid wish ID.' }, 400);
-  }
-
-  const access = getBlobAccess();
-
-  try {
-    let record = await readWishFromBlob(id, access);
-    if (!record && id !== id.toUpperCase()) {
-      record = await readWishFromBlob(id.toUpperCase(), access);
-    }
-
-    if (!record) {
-      return jsonResponse({ error: 'Wish not found.' }, 404);
-    }
-
-    return jsonResponse(record, 200);
-  } catch (err) {
-    const mapped = logStorageError('read', err);
-    return jsonResponse({ error: mapped.message }, mapped.status);
-  }
+  res.setHeader('Allow', 'GET, POST, OPTIONS');
+  sendJson(res, 405, { error: 'Method not allowed.' });
 }
