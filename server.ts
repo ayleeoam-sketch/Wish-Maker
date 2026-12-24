@@ -65,7 +65,7 @@ function loadPersistedWishes(): void {
   }
 }
 
-function persistWishes(): void {
+function persistWishes(): boolean {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -75,8 +75,11 @@ function persistWishes(): void {
       obj[key] = value;
     }
     fs.writeFileSync(DATA_FILE, JSON.stringify(obj), 'utf8');
+    return true;
   } catch (err) {
-    console.error('Failed to persist wishes:', err);
+    const errName = err instanceof Error ? err.name : 'UnknownError';
+    console.error('[server] failed to persist wishes:', { errName });
+    return false;
   }
 }
 
@@ -116,7 +119,33 @@ async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '16kb' }));
 
+  const handleGetWish = (rawId: string, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const id = rawId.trim();
+    if (!id || !/^[A-Za-z0-9_-]{4,24}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid wish ID.' });
+      return;
+    }
+
+    const record = wishStore.get(id) ?? wishStore.get(id.toUpperCase());
+    if (!record) {
+      res.status(404).json({ error: 'Wish not found.' });
+      return;
+    }
+
+    res.json(record);
+  };
+
   app.post('/api/wishes', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+
     const body = req.body as Record<string, unknown>;
     const recipientName =
       typeof body.recipientName === 'string'
@@ -163,26 +192,25 @@ async function startServer(): Promise<void> {
     };
 
     wishStore.set(shortId, record);
-    persistWishes();
+    if (!persistWishes()) {
+      wishStore.delete(shortId);
+      res.status(500).json({
+        error: 'Could not save your wish right now. Please try again.',
+      });
+      return;
+    }
 
     res.status(201).json(record);
   });
 
+  app.get('/api/wishes', (req: Request, res: Response) => {
+    const queryId = typeof req.query.id === 'string' ? req.query.id : '';
+    handleGetWish(queryId, res);
+  });
+
   app.get('/api/wishes/:id', (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-    if (!id || !/^[A-Za-z0-9_-]{4,24}$/.test(id)) {
-      res.status(400).json({ error: 'Invalid wish ID.' });
-      return;
-    }
-
-    const record = wishStore.get(id) ?? wishStore.get(id.toUpperCase());
-    if (!record) {
-      res.status(404).json({ error: 'Wish not found.' });
-      return;
-    }
-
-    res.json(record);
+    const paramId = typeof req.params.id === 'string' ? req.params.id : '';
+    handleGetWish(paramId, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {

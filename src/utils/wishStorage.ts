@@ -187,7 +187,8 @@ export async function createShortWish(
 
   const contentType = response.headers.get('content-type') || '';
   if (!response.ok || !contentType.includes('application/json')) {
-    let errorDetail = 'Could not generate a short shareable link. Please try again.';
+    let errorDetail =
+      'Could not generate a short shareable link. Please try again.';
     if (contentType.includes('application/json')) {
       try {
         const errBody = (await response.json()) as { error?: string };
@@ -197,7 +198,17 @@ export async function createShortWish(
       } catch {
         // Ignore parse error and use default message
       }
+    } else if (response.status === 404) {
+      errorDetail =
+        'Wish sharing API was not found (HTTP 404). Please verify the deployment includes /api/wishes.';
+    } else if (response.status >= 500) {
+      errorDetail =
+        'Wish sharing service is temporarily unavailable. Please try again shortly.';
     }
+    console.error('[wishStorage] POST /api/wishes failed', {
+      status: response.status,
+      hasJson: contentType.includes('application/json'),
+    });
     throw new Error(errorDetail);
   }
 
@@ -233,6 +244,12 @@ export async function fetchWishByShortId(
     });
     const contentType = response.headers.get('content-type') || '';
     if (!response.ok || !contentType.includes('application/json')) {
+      if (response.status !== 404) {
+        console.error('[wishStorage] GET /api/wishes/:id failed', {
+          status: response.status,
+          hasJson: contentType.includes('application/json'),
+        });
+      }
       return localMatch ?? null;
     }
     const data = (await response.json()) as ChristmasWish;
@@ -247,6 +264,7 @@ export async function fetchWishByShortId(
       shortId: data.shortId || data.id || shortId,
     };
   } catch {
+    console.error('[wishStorage] network error while loading wish');
     return localMatch ?? null;
   }
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -7,7 +8,9 @@ import {
   MessageCircle,
   RotateCcw,
   Send,
+  Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   GREETING_OPTIONS,
@@ -69,8 +72,28 @@ export function WishCreatorStudio({
   const [generatedWish, setGeneratedWish] = useState<ChristmasWish | null>(null);
   const [shareUrl, setShareUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
   const [historyActionError, setHistoryActionError] = useState('');
+
+  useEffect(() => {
+    if (!showShareModal) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowShareModal(false);
+      }
+    };
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showShareModal]);
 
   const liveDraftWish: ChristmasWish = {
     id: generatedWish?.id ?? 'preview',
@@ -151,6 +174,7 @@ export function WishCreatorStudio({
       setGeneratedWish(created);
       setShareUrl(url);
       setCopied(false);
+      setShowShareModal(true);
       onWishCreated(created, url);
     } catch (err) {
       setErrorMsg(
@@ -192,6 +216,7 @@ export function WishCreatorStudio({
   };
 
   const handleReset = () => {
+    setShowShareModal(false);
     setGeneratedWish(null);
     setShareUrl('');
     setRecipientName('');
@@ -701,6 +726,136 @@ export function WishCreatorStudio({
           </div>
         </div>
       )}
+
+      {/* Share Ready Popup Modal — appears immediately so users never need to scroll */}
+      {showShareModal &&
+        generatedWish &&
+        shareUrl &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="share-modal-title"
+            onClick={() => setShowShareModal(false)}
+            className="fixed inset-0 z-[45] flex items-center justify-center p-4 bg-[#030812]/80 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="animate-fade-up relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-[#f5c451]/45 bg-gradient-to-b from-[#0f2f24] via-[#0b2029] to-[#07111d] shadow-[0_32px_90px_rgba(0,0,0,0.75)]"
+            >
+              <ChristmasLights
+                bulbCount={14}
+                className="pt-1 pb-2 bg-[#07111d]/60"
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowShareModal(false)}
+                aria-label="Close share popup"
+                className="absolute top-12 right-4 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-[#07111d]/80 text-[#cbd5e1] hover:border-[#f5c451]/50 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="p-6 sm:p-8 space-y-5 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#f5c451]/40 bg-[#f5c451]/15">
+                  <Sparkles className="w-6 h-6 text-[#fde047]" />
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#f5c451]">
+                    Link Ready to Share
+                    {generatedWish.shortId && (
+                      <span className="ml-2 text-[#fde68a]">
+                        · /wish/{generatedWish.shortId}
+                      </span>
+                    )}
+                  </p>
+                  <h3
+                    id="share-modal-title"
+                    className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-white text-balance"
+                  >
+                    Your wish for {generatedWish.recipientName} is ready!
+                  </h3>
+                  <p className="mt-1.5 text-sm text-[#cbd5e1]">
+                    Copy your short link or send it straight on WhatsApp.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-[#07111d]/85 p-2 pl-3">
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    aria-label="Short shareable wish link"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full bg-transparent text-xs sm:text-sm text-[#faf7f2] focus:outline-none truncate"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopyLink(shareUrl)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f5c451] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#1f1612] hover:bg-[#fde047] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <a
+                    href={buildWhatsAppShareUrl(generatedWish, shareUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16a34a] px-5 py-3.5 text-sm font-semibold text-white hover:bg-[#15803d] transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Share on WhatsApp</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowShareModal(false);
+                      onPreviewSharedWish(generatedWish);
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#f5c451]/45 bg-[#f5c451]/12 px-5 py-3.5 text-sm font-semibold text-[#fef3c7] hover:bg-[#f5c451]/20 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>Preview Gift Reveal</span>
+                  </button>
+                </div>
+
+                <div className="pt-2 flex items-center justify-center gap-5 border-t border-white/10 text-xs sm:text-sm">
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="inline-flex items-center gap-1.5 font-medium text-[#cbd5e1] hover:text-[#f5c451] transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Create Another Wish</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowShareModal(false)}
+                    className="font-medium text-[#94a3b8] hover:text-white transition-colors cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }
